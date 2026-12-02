@@ -33,7 +33,7 @@ namespace AutoEatPulsar
         private static readonly Dictionary<string, FoodEntry> FoodsById = new Dictionary<string, FoodEntry>();
         private static readonly List<PriorityRow> PriorityRows = new List<PriorityRow>();
         private static AutoEatSettings settings;
-        private static MyGuiScreenTerminal configuredTerminal;
+        private static MyGuiControlTabControl configuredTabs;
         private static MyGuiControlButton enabledButton, warningButton, previousButton, nextButton;
         private static MyGuiControlLabel consumeLabel, warningLabel, foodCountLabel;
         private static int tick, lastNoFoodWarning, priorityOffset;
@@ -51,7 +51,7 @@ namespace AutoEatPulsar
 
         public static void Stop()
         {
-            configuredTerminal = null;
+            configuredTabs = null;
             PriorityRows.Clear();
             enabledButton = warningButton = previousButton = nextButton = null;
             consumeLabel = warningLabel = foodCountLabel = null;
@@ -107,12 +107,12 @@ namespace AutoEatPulsar
             MyGuiScreenTerminal terminal = TerminalInstance.GetValue(null) as MyGuiScreenTerminal;
             if (terminal == null)
             {
-                configuredTerminal = null;
+                configuredTabs = null;
                 return;
             }
-            if (ReferenceEquals(terminal, configuredTerminal)) return;
             MyGuiControlTabControl tabs = TerminalTabs.GetValue(terminal) as MyGuiControlTabControl;
             if (tabs == null) return;
+            if (ReferenceEquals(tabs, configuredTabs)) return;
             MyGuiControlTabPage page;
             if (!tabs.Pages.TryGetValue((int)MyTerminalPageEnum.ControlPanel, out page)) return;
 
@@ -122,17 +122,17 @@ namespace AutoEatPulsar
             if (interactedEntity != null && !(interactedEntity is MyCharacter))
             {
                 RemoveControlPanelSection(page);
-                configuredTerminal = terminal;
+                configuredTabs = tabs;
                 return;
             }
             foreach (MyGuiControlBase control in page.Controls)
                 if (control.Name == ControlName)
                 {
-                    configuredTerminal = terminal;
+                    configuredTabs = tabs;
                     return;
                 }
             AddControlPanelSection(page);
-            configuredTerminal = terminal;
+            configuredTabs = tabs;
         }
 
         private static void RemoveControlPanelSection(MyGuiControlTabPage page)
