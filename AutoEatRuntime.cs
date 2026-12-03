@@ -224,13 +224,6 @@ namespace AutoEatPulsar
             return AddButton(page.Controls, x, y, text, action);
         }
 
-        private static MyGuiControlButton AddCompactButton(MyGuiControls page, float x, float y, string text, Action<MyGuiControlButton> action)
-        {
-            MyGuiControlButton button = AddButton(page, x, y, text, action);
-            button.Size = new Vector2(0.055f, 0.035f);
-            return button;
-        }
-
         private static void AddFoodPriorityControls(MyGuiControls page)
         {
             const int rows = 5;
@@ -249,13 +242,6 @@ namespace AutoEatPulsar
         private static void AddFoodPriorityControls(MyGuiControlTabPage page)
         {
             AddFoodPriorityControls(page.Controls);
-        }
-
-        private static void FoodPanelScrolled(MyGuiControlScrollablePanel panel)
-        {
-            int maxOffset = Math.Max(0, settings.PriorityIds.Count - PriorityRows.Count);
-            priorityOffset = maxOffset == 0 ? 0 : (int)Math.Round(panel.ScrollbarVPosition * maxOffset);
-            UpdatePanelText();
         }
 
         private static void ToggleButton(MyGuiControlButton button) { ToggleEnabled(); UpdatePanelText(); }
@@ -361,18 +347,6 @@ namespace AutoEatPulsar
             settings.PriorityIds[index] = settings.PriorityIds[target];
             settings.PriorityIds[target] = item;
             Save();
-            UpdatePanelText();
-        }
-
-        private static void ScrollFoodUp(MyGuiControlButton button)
-        {
-            priorityOffset = Math.Max(0, priorityOffset - 1);
-            UpdatePanelText();
-        }
-
-        private static void ScrollFoodDown(MyGuiControlButton button)
-        {
-            priorityOffset = Math.Min(Math.Max(0, settings.PriorityIds.Count - PriorityRows.Count), priorityOffset + 1);
             UpdatePanelText();
         }
 
