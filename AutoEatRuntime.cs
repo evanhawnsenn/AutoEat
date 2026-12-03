@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
@@ -33,8 +34,10 @@ namespace AutoEatPulsar
         private static readonly Dictionary<string, FoodEntry> FoodsById = new Dictionary<string, FoodEntry>();
         private static readonly List<PriorityRow> PriorityRows = new List<PriorityRow>();
         private static AutoEatSettings settings;
+        private static MyGuiScreenTerminal configuredTerminal;
         private static MyGuiControlTabControl configuredTabs;
-        private static MyGuiControlButton enabledButton, warningButton, previousButton, nextButton;
+        private static MyGuiControlButton enabledButton, warningButton;
+        private static MyGuiControlLabel foodScrollThumb;
         private static MyGuiControlLabel consumeLabel, warningLabel, foodCountLabel;
         private static int tick, lastNoFoodWarning, priorityOffset;
 
@@ -51,9 +54,11 @@ namespace AutoEatPulsar
 
         public static void Stop()
         {
+            configuredTerminal = null;
             configuredTabs = null;
             PriorityRows.Clear();
-            enabledButton = warningButton = previousButton = nextButton = null;
+            enabledButton = warningButton = null;
+            foodScrollThumb = null;
             consumeLabel = warningLabel = foodCountLabel = null;
             settings = null;
             Foods.Clear();
@@ -64,6 +69,23 @@ namespace AutoEatPulsar
         {
             if (settings == null || MySession.Static == null || MySession.Static.LocalCharacter == null) return;
             TryAddControlPanelSection();
+
+            // When the AutoEat panel is open, use the mouse wheel to move the
+            // priority list one item at a time. Pulsar plugins do not receive a
+            // separate screen input callback, so polling the input state here
+            // keeps the behavior compatible with the native terminal screen.
+            if (configuredTerminal != null && configuredTabs != null && configuredTabs.SelectedPage == (int)MyTerminalPageEnum.ControlPanel)
+            {
+                int wheelDelta = Sandbox.ModAPI.MyAPIGateway.Input.DeltaMouseScrollWheelValue();
+                if (wheelDelta != 0)
+                {
+                    priorityOffset += wheelDelta > 0 ? -1 : 1;
+                    priorityOffset = Math.Max(0, Math.Min(Math.Max(0, settings.PriorityIds.Count - PriorityRows.Count), priorityOffset));
+                    UpdatePanelText();
+                    return;
+                }
+            }
+
             if (++tick % 60 != 0 || !settings.Enabled) return;
 
             MyCharacter character = MySession.Static.LocalCharacter;
@@ -97,8 +119,8 @@ namespace AutoEatPulsar
             settings.Enabled = !settings.Enabled;
             Save();
             MyHud.Chat.ShowMessage("[AutoEat]", settings.Enabled
-                ? AutoEatLocalization.Text("Consumo automático ativado.", "Automatic eating enabled.")
-                : AutoEatLocalization.Text("Consumo automático desativado.", "Automatic eating disabled."));
+                ? AutoEatLocalization.Text("Consumo automÃ¡tico ativado.", "Automatic eating enabled.")
+                : AutoEatLocalization.Text("Consumo automÃ¡tico desativado.", "Automatic eating disabled."));
         }
 
         private static void TryAddControlPanelSection()
@@ -107,12 +129,12 @@ namespace AutoEatPulsar
             MyGuiScreenTerminal terminal = TerminalInstance.GetValue(null) as MyGuiScreenTerminal;
             if (terminal == null)
             {
-                configuredTabs = null;
+                configuredTerminal = null;
                 return;
             }
             MyGuiControlTabControl tabs = TerminalTabs.GetValue(terminal) as MyGuiControlTabControl;
             if (tabs == null) return;
-            if (ReferenceEquals(tabs, configuredTabs)) return;
+            if (ReferenceEquals(terminal, configuredTerminal) && ReferenceEquals(tabs, configuredTabs)) return;
             MyGuiControlTabPage page;
             if (!tabs.Pages.TryGetValue((int)MyTerminalPageEnum.ControlPanel, out page)) return;
 
@@ -122,16 +144,19 @@ namespace AutoEatPulsar
             if (interactedEntity != null && !(interactedEntity is MyCharacter))
             {
                 RemoveControlPanelSection(page);
+                configuredTerminal = terminal;
                 configuredTabs = tabs;
                 return;
             }
             foreach (MyGuiControlBase control in page.Controls)
                 if (control.Name == ControlName)
                 {
+                    configuredTerminal = terminal;
                     configuredTabs = tabs;
                     return;
                 }
             AddControlPanelSection(page);
+            configuredTerminal = terminal;
             configuredTabs = tabs;
         }
 
@@ -144,7 +169,7 @@ namespace AutoEatPulsar
                 page.Controls.Remove(control);
 
             PriorityRows.Clear();
-            enabledButton = warningButton = previousButton = nextButton = null;
+            enabledButton = warningButton = null;
             consumeLabel = warningLabel = foodCountLabel = null;
         }
 
@@ -153,7 +178,7 @@ namespace AutoEatPulsar
             PriorityRows.Clear();
             MyGuiControlLabel title = AddLabel(page, -0.37f, -0.32f, "AUTOEAT", 0.9f);
             title.Name = ControlName;
-            AddLabel(page, -0.37f, -0.25f, AutoEatLocalization.Text("Consumo automático:", "Automatic eating:"));
+            AddLabel(page, -0.37f, -0.25f, AutoEatLocalization.Text("Consumo automÃ¡tico:", "Automatic eating:"));
             enabledButton = AddButton(page, 0.10f, -0.25f, "", ToggleButton);
             consumeLabel = AddLabel(page, -0.37f, -0.18f, "");
             AddButton(page, 0.02f, -0.18f, "-5%", LowerConsumeThreshold);
@@ -165,27 +190,41 @@ namespace AutoEatPulsar
             AddButton(page, 0.19f, -0.04f, "+5%", RaiseWarningThreshold);
             foodCountLabel = AddLabel(page, -0.37f, 0.05f, "");
             AddFoodPriorityControls(page);
-            AddLabel(page, -0.37f, 0.46f, AutoEatLocalization.Text("Ctrl + Alt + U alterna o consumo automático.", "Ctrl + Alt + U toggles automatic eating."), 0.62f);
+            foodScrollThumb = AddLabel(page, 0.44f, 0.23f, "I", 1.0f);
+            AddLabel(page, -0.37f, 0.46f, AutoEatLocalization.Text("Ctrl + Alt + U alterna o consumo automÃ¡tico.", "Ctrl + Alt + U toggles automatic eating."), 0.62f);
             UpdatePanelText();
+        }
+
+        private static MyGuiControlLabel AddLabel(MyGuiControls page, float x, float y, string text, float scale = 0.72f)
+        {
+            MyGuiControlLabel label = new MyGuiControlLabel(new Vector2(x, y), text: text, textScale: scale, originAlign: MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER);
+            label.Name = ControlName;
+            page.Add(label);
+            return label;
         }
 
         private static MyGuiControlLabel AddLabel(MyGuiControlTabPage page, float x, float y, string text, float scale = 0.72f)
         {
-            MyGuiControlLabel label = new MyGuiControlLabel(new Vector2(x, y), text: text, textScale: scale, originAlign: MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER);
-            label.Name = ControlName;
-            page.Controls.Add(label);
-            return label;
+            return AddLabel(page.Controls, x, y, text, scale);
+        }
+
+        private static MyGuiControlButton AddButton(MyGuiControls page, float x, float y, string text, Action<MyGuiControlButton> action)
+        {
+            MyGuiControlButton button = new MyGuiControlButton(new Vector2(x, y), text: new StringBuilder(text), onButtonClick: action);
+            button.Name = ControlName;
+            button.VisualStyle = MyGuiControlButtonStyleEnum.Small;
+            button.IsAutoScaleEnabled = false;
+            button.Size = new Vector2(0.095f, 0.035f);
+            page.Add(button);
+            return button;
         }
 
         private static MyGuiControlButton AddButton(MyGuiControlTabPage page, float x, float y, string text, Action<MyGuiControlButton> action)
         {
-            MyGuiControlButton button = new MyGuiControlButton(new Vector2(x, y), text: new StringBuilder(text), onButtonClick: action);
-            button.Name = ControlName;
-            page.Controls.Add(button);
-            return button;
+            return AddButton(page.Controls, x, y, text, action);
         }
 
-        private static void AddFoodPriorityControls(MyGuiControlTabPage page)
+        private static void AddFoodPriorityControls(MyGuiControls page)
         {
             const int rows = 5;
             for (int row = 0; row < rows; row++)
@@ -194,15 +233,72 @@ namespace AutoEatPulsar
                 int capturedRow = row;
                 PriorityRow controls = new PriorityRow();
                 controls.Label = AddLabel(page, -0.37f, y, "");
-                controls.Up = AddButton(page, 0.16f, y, AutoEatLocalization.Text("SUBIR", "UP"), delegate(MyGuiControlButton b) { MovePriority(priorityOffset + capturedRow, -1); });
-                controls.Down = AddButton(page, 0.28f, y, AutoEatLocalization.Text("DESCER", "DOWN"), delegate(MyGuiControlButton b) { MovePriority(priorityOffset + capturedRow, 1); });
+                controls.Up = AddButton(page, 0.12f, y, AutoEatLocalization.Text("SUBIR", "UP"), delegate(MyGuiControlButton b) { MovePriority(priorityOffset + capturedRow, -1); });
+                controls.Down = AddButton(page, 0.33f, y, AutoEatLocalization.Text("DESCER", "DOWN"), delegate(MyGuiControlButton b) { MovePriority(priorityOffset + capturedRow, 1); });
                 PriorityRows.Add(controls);
             }
-            previousButton = AddButton(page, -0.08f, 0.41f, AutoEatLocalization.Text("ANTERIOR", "PREVIOUS"), PreviousFoodPage);
-            nextButton = AddButton(page, 0.13f, 0.41f, AutoEatLocalization.Text("PRÓXIMA", "NEXT"), NextFoodPage);
+        }
+
+        private static void AddFoodPriorityControls(MyGuiControlTabPage page)
+        {
+            AddFoodPriorityControls(page.Controls);
         }
 
         private static void ToggleButton(MyGuiControlButton button) { ToggleEnabled(); UpdatePanelText(); }
+
+        #if false
+        private static void SuppressDisconnectedTerminalNotification()
+        {
+            if (configuredTerminal == null || NotificationQueues == null || MyHud.Notifications == null) return;
+            IDictionary queues = NotificationQueues.GetValue(MyHud.Notifications) as IDictionary;
+            if (queues == null) return;
+
+            List<MyHudNotificationBase> matches = new List<MyHudNotificationBase>();
+            foreach (DictionaryEntry queue in queues)
+            {
+                IEnumerable notifications = queue.Value as IEnumerable;
+                if (notifications == null) continue;
+                foreach (object value in notifications)
+                {
+                    MyHudNotificationBase notification = value as MyHudNotificationBase;
+                    if (notification == null) continue;
+                    string text = notification.GetText().ToString();
+                    // Use ASCII fragments so source encoding cannot break the Portuguese match.
+                    if (text.IndexOf("conectado", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        text.IndexOf("not connected to any", StringComparison.OrdinalIgnoreCase) >= 0)
+                        matches.Add(notification);
+                    continue;
+                    if (text.IndexOf("nÃ£o estÃ¡ conectado", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        text.IndexOf("not connected to any", StringComparison.OrdinalIgnoreCase) >= 0)
+                        matches.Add(notification);
+                }
+            }
+            foreach (MyHudNotificationBase notification in matches)
+                MyHud.Notifications.Remove(notification);
+        }
+
+        private static void HideDisconnectedTerminalLabel()
+        {
+            if (configuredTerminal == null || TerminalNotConnected == null) return;
+            MyGuiControlLabel label = TerminalNotConnected.GetValue(configuredTerminal) as MyGuiControlLabel;
+            if (label != null)
+            {
+                label.Visible = false;
+                label.Enabled = false;
+                label.IsHitTestVisible = false;
+                label.Text = string.Empty;
+                label.Position = new Vector2(2f, 2f);
+                label.Size = Vector2.Zero;
+            }
+        }
+
+        private static void OnNotificationAdded(MyNotificationSingletons notification)
+        {
+            if (configuredTerminal == null) return;
+            MyHud.Notifications.Remove(notification);
+        }
+
+        #endif
         private static void ToggleWarning(MyGuiControlButton button) { settings.WarnWhenNoFood = !settings.WarnWhenNoFood; Save(); UpdatePanelText(); }
         private static void LowerConsumeThreshold(MyGuiControlButton button) { settings.ConsumeAtPercent = Clamp(settings.ConsumeAtPercent - 5); Save(); UpdatePanelText(); }
         private static void RaiseConsumeThreshold(MyGuiControlButton button) { settings.ConsumeAtPercent = Clamp(settings.ConsumeAtPercent + 5); Save(); UpdatePanelText(); }
@@ -233,8 +329,14 @@ namespace AutoEatPulsar
                 controls.Down.Visible = visible && index + 1 < settings.PriorityIds.Count;
                 if (visible) controls.Label.Text = (index + 1) + ". " + food.Name;
             }
-            previousButton.Visible = priorityOffset > 0;
-            nextButton.Visible = priorityOffset + PriorityRows.Count < settings.PriorityIds.Count;
+            if (foodScrollThumb != null)
+            {
+                int maxOffset = Math.Max(0, settings.PriorityIds.Count - PriorityRows.Count);
+                float fraction = maxOffset == 0 ? 0f : (float)priorityOffset / maxOffset;
+                float thumbY = 0.26f + 0.10f * Math.Max(0f, Math.Min(1f, fraction));
+                foodScrollThumb.Position = new Vector2(0.44f, thumbY);
+                foodScrollThumb.Visible = maxOffset > 0;
+            }
         }
 
         private static void MovePriority(int index, int direction)
@@ -248,24 +350,12 @@ namespace AutoEatPulsar
             UpdatePanelText();
         }
 
-        private static void PreviousFoodPage(MyGuiControlButton button)
-        {
-            priorityOffset = Math.Max(0, priorityOffset - PriorityRows.Count);
-            UpdatePanelText();
-        }
-
-        private static void NextFoodPage(MyGuiControlButton button)
-        {
-            priorityOffset = Math.Min(Math.Max(0, settings.PriorityIds.Count - PriorityRows.Count), priorityOffset + PriorityRows.Count);
-            UpdatePanelText();
-        }
-
         private static int Clamp(int value) { return Math.Max(5, Math.Min(95, value)); }
         private static void Save() { SettingsStore.Save(settings); }
 
         private static void ShowNoFoodWarning()
         {
-            string text = "[AutoEat] " + AutoEatLocalization.Text("SEM COMIDA NO INVENTÁRIO PESSOAL", "NO FOOD IN PERSONAL INVENTORY");
+            string text = "[AutoEat] " + AutoEatLocalization.Text("SEM COMIDA NO INVENTÃRIO PESSOAL", "NO FOOD IN PERSONAL INVENTORY");
             MyHud.Notifications.Add(new MyHudNotification(
                 MyStringId.GetOrCompute(text),
                 5000,
@@ -311,3 +401,4 @@ namespace AutoEatPulsar
         }
     }
 }
+
