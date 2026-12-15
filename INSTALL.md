@@ -64,4 +64,4 @@ The first alert appears immediately when the configured limit is reached, then r
 
 - The plugin looks for compatible food in the character's personal inventory.
 - The interface uses Portuguese when the game is in Portuguese and English for all other languages.
-- AutoEat is an independent project created by Denis Martins with assistance from OpenAI Codex (AI).
+- AutoEat is an independent project created by Denis Martins with AI assistance.
