@@ -30,9 +30,9 @@ Plugin cliente para Pulsar no **Space Engineers** que consome automaticamente al
 
 ## Author and AI disclosure / Autor e declaração de IA
 
-Created by **Denis Martins**, with assistance from **OpenAI Codex** (AI) during development.
+Created by **Denis Martins**, with AI assistance during development.
 
-Criado por **Denis Martins**, com auxílio do **OpenAI Codex** (IA) durante o desenvolvimento.
+Criado por **Denis Martins**, com auxílio de IA durante o desenvolvimento.
 
 ## License / Licença
 
